@@ -12,6 +12,9 @@ dist
 dist-ssr
 *.local
 
+# Leftover from hoisting the app to repo root — safe to delete this folder when nothing has it open
+gdcn-dashboard/
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
