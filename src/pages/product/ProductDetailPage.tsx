@@ -4,8 +4,8 @@ import {
   Check,
   CheckCircle2,
   ChevronRight,
+  ClipboardList,
   FileText,
-  Fingerprint,
   LayoutTemplate,
   Loader2,
   MoreHorizontal,
@@ -31,6 +31,8 @@ import {
 } from '../../components/outreach/OutreachSlideover'
 import { useToast } from '../../context/ToastContext'
 import { losQuantityDetailLines } from '../../data/losPoQuantity'
+import { dataRequestsForProduct } from '../../data/dataRequests'
+import { DataRequestTimeline } from '../../components/dataRequest/DataRequestTimeline'
 import {
   ALL_PRODUCTS,
   getPrimaryOutreachEmail,
@@ -39,13 +41,9 @@ import {
 import { certPillCn } from '../../lib/certColours'
 import { formatAuditDate } from '../../lib/formatAuditDate'
 
-type DetailTab =
-  | 'overview'
-  | 'fields'
-  | 'suppliers'
-  | 'documents'
-  | 'validation'
-  | 'passport'
+type DetailTab = 'overview' | 'fields' | 'suppliers' | 'documents' | 'validation' | 'requests'
+
+type ValidationFlagState = 'open' | 'confirmed' | 'overridden'
 
 function Workflow() {
   const steps: Array<{ key: string; label: string; done: boolean; current?: boolean }> = [
@@ -107,12 +105,27 @@ export function ProductDetailPage() {
     [product.completeness],
   )
 
+  const dataRequests = useMemo(() => dataRequestsForProduct(product.sku), [product.sku])
+
   const qtyCopy = losQuantityDetailLines()
 
   const [tab, setTab] = useState<DetailTab>('fields')
   const [docOpen, setDocOpen] = useState<string | null>(null)
   const [mailOpen, setMailOpen] = useState(false)
-  const [overridden, setOverridden] = useState(false)
+  const [validationFlag, setValidationFlag] = useState<ValidationFlagState>('open')
+  const [overrideModalOpen, setOverrideModalOpen] = useState(false)
+  const [overrideReason, setOverrideReason] = useState(
+    'Weight difference within acceptable commercial tolerance',
+  )
+  const [overrideNote, setOverrideNote] = useState('')
+
+  const isLos = product.sku === 'LOS-2026-004'
+  const validationChecklistSummary =
+    validationFlag === 'overridden'
+      ? '7 of 7 checks passed'
+      : validationFlag === 'confirmed'
+        ? '6 of 7 checks passed — 1 flag confirmed'
+        : '6 of 7 checks passed — 1 flag to resolve'
   const [parseFailedState, setParseFailedState] = useState<'failed' | 'parsed'>('failed')
   const [parseRetryBusy, setParseRetryBusy] = useState(false)
   const [manualTcOpen, setManualTcOpen] = useState(false)
@@ -165,7 +178,7 @@ export function ProductDetailPage() {
                       {product.suppliers} supplier{product.suppliers === 1 ? '' : 's'}
                     </div>
                     <div className="mt-2 flex flex-wrap gap-1.5">
-                      {['Tops', product.season, 'Bangladesh'].map((t) => (
+                      {['Tops', product.season, isLos ? 'Portugal' : 'Bangladesh'].map((t) => (
                         <span
                           key={t}
                           className="rounded-md bg-neutral-100 px-2 py-0.5 text-micro font-semibold text-gdcn-heading ring-1 ring-inset ring-neutral-200/70"
@@ -214,9 +227,9 @@ export function ProductDetailPage() {
                       { k: 'overview' as const, label: 'Overview', icon: LayoutTemplate },
                       { k: 'fields' as const, label: 'Data Fields', icon: FileText, dot: 4 },
                       { k: 'suppliers' as const, label: 'Suppliers', icon: Users },
+                      { k: 'requests' as const, label: 'Data Requests', icon: ClipboardList },
                       { k: 'documents' as const, label: 'Documents', icon: Upload },
                       { k: 'validation' as const, label: 'Validation', icon: ShieldCheck },
-                      { k: 'passport' as const, label: 'Passport', icon: Fingerprint },
                     ] as const
                   ).map((item) => {
                     const Icon = item.icon
@@ -245,9 +258,86 @@ export function ProductDetailPage() {
 
                 <main className="min-w-0">
                   {tab === 'overview' ? (
-                    <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 text-[13px] text-gdcn-muted shadow-card">
-                      High-level readiness, owner, and recent milestones — placeholder in this demo.
-                    </div>
+                    isLos ? (
+                      <div className="space-y-4">
+                        <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
+                          <div className="text-[15px] font-semibold text-gdcn-heading">
+                            Linen Overshirt SS26
+                          </div>
+                          <div className="mt-1 font-mono text-[12px] text-gdcn-muted">LOS-2026-004</div>
+                          <div className="mt-2 text-[13px] text-gdcn-muted">
+                            SS26 · Tops · Cert standard:{' '}
+                            <span className={certPillCn('GOTS')}>GOTS</span>
+                          </div>
+                          <div className="mt-1 text-[13px] text-gdcn-muted">
+                            Country of manufacture:{' '}
+                            <span className="font-medium text-gdcn-heading">Portugal</span>
+                          </div>
+                          <div className="mt-4">
+                            <div className="rounded-md border border-emerald-200/70 bg-emerald-50/80 px-3 py-2 text-[12px]">
+                              <span className="font-semibold text-emerald-900">
+                                TC Readiness: 92% — Ready
+                              </span>
+                            </div>
+                          </div>
+                        </div>
+
+                        <section className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
+                          <div className="text-[13px] font-semibold text-gdcn-heading">Next actions</div>
+                          <ol className="mt-3 space-y-3 text-[13px]">
+                            <li className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                              <span className="text-gdcn-heading">
+                                <span aria-hidden>🔴 </span>
+                                Resolve quantity mismatch — PO-23184 shows 800kg, TC shows 750kg
+                              </span>
+                              <button
+                                type="button"
+                                className="shrink-0 text-left text-[12px] font-semibold text-gdcn-blue hover:underline"
+                                onClick={() => setTab('validation')}
+                              >
+                                Go to Validation →
+                              </button>
+                            </li>
+                            <li className="flex flex-col gap-1 sm:flex-row sm:items-start sm:justify-between">
+                              <span className="text-gdcn-heading">
+                                <span aria-hidden>🟡 </span>
+                                Batch reference missing — required for GOTS TC submission
+                              </span>
+                              <button
+                                type="button"
+                                className="shrink-0 text-left text-[12px] font-semibold text-gdcn-blue hover:underline"
+                                onClick={() => setTab('fields')}
+                              >
+                                Go to Data Fields →
+                              </button>
+                            </li>
+                          </ol>
+                        </section>
+
+                        <section className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
+                          <div className="text-[13px] font-semibold text-gdcn-heading">Suppliers</div>
+                          <ul className="mt-3 divide-y divide-gdcn-border text-[13px]">
+                            {[
+                              ['Green Textile BD', 'GOTS SC valid Dec 2026'],
+                              ['Porto Mills', 'GOTS SC valid Aug 2026'],
+                              ['Rimini Labels Srl', 'OCS SC valid Nov 2026'],
+                            ].map(([name, cert]) => (
+                              <li
+                                key={name}
+                                className="flex flex-col gap-0.5 py-2 first:pt-0 last:pb-0 sm:flex-row sm:justify-between"
+                              >
+                                <span className="font-medium text-gdcn-heading">{name}</span>
+                                <span className="text-gdcn-muted">{cert}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </section>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 text-[13px] text-gdcn-muted shadow-card">
+                        High-level readiness, owner, and recent milestones — placeholder in this demo.
+                      </div>
+                    )
                   ) : null}
 
                   {tab === 'fields' ? (
@@ -330,65 +420,25 @@ export function ProductDetailPage() {
                                 <td className="px-3 py-2 text-gdcn-muted">—</td>
                                 <td className="px-3 py-2 text-gdcn-muted">—</td>
                               </tr>
+                              {isLos ? (
+                                <tr className="border-b border-gdcn-border">
+                                  <td className="px-3 py-2 text-gdcn-muted">Country of origin</td>
+                                  <td className="px-3 py-2 text-gdcn-muted">
+                                    <span className="inline-flex items-center gap-1">
+                                      <span className={certPillCn('GOTS')}>GOTS</span>
+                                      <span>TC</span>
+                                    </span>
+                                  </td>
+                                  <td className="px-3 py-2 text-gdcn-heading">
+                                    Portugal (assembly) · France (raw material)
+                                  </td>
+                                  <td className="px-3 py-2 text-gdcn-muted">Supplier</td>
+                                  <td className="px-3 py-2 text-gdcn-muted">Yes</td>
+                                  <td className="px-3 py-2 text-gdcn-muted">May 7</td>
+                                </tr>
+                              ) : null}
                             </tbody>
                           </table>
-                        </div>
-                      </section>
-
-                      <section className="rounded-lg border-[0.5px] border-gdcn-border bg-white shadow-card">
-                        <div className="border-b border-gdcn-border px-3 py-2 text-[13px] font-semibold text-gdcn-heading">
-                          DPP fields
-                        </div>
-                        <div className="overflow-x-auto">
-                          <table className="min-w-[860px] w-full border-collapse text-[13px]">
-                            <thead className="bg-[#fafafa] text-left text-micro font-semibold text-gdcn-muted">
-                              <tr>
-                                <th className="border-b border-gdcn-border px-3 py-2">Field</th>
-                                <th className="border-b border-gdcn-border px-3 py-2">Required by</th>
-                                <th className="border-b border-gdcn-border px-3 py-2">Value</th>
-                                <th className="border-b border-gdcn-border px-3 py-2">Source</th>
-                                <th className="border-b border-gdcn-border px-3 py-2">Verified</th>
-                                <th className="border-b border-gdcn-border px-3 py-2">Updated</th>
-                              </tr>
-                            </thead>
-                            <tbody>
-                              <tr className="border-b border-gdcn-border">
-                                <td className="px-3 py-2 text-gdcn-heading">Material headline</td>
-                                <td className="px-3 py-2 text-gdcn-muted">DPP</td>
-                                <td className="px-3 py-2 text-gdcn-muted">100% organic linen</td>
-                                <td className="px-3 py-2 text-gdcn-muted">Supplier</td>
-                                <td className="px-3 py-2 text-gdcn-muted">Yes</td>
-                                <td className="px-3 py-2 text-gdcn-muted">May 5</td>
-                              </tr>
-                              <tr className="border-l-2 border-gdcn-red">
-                                <td className="px-3 py-2 font-medium text-gdcn-heading">Repairability score</td>
-                                <td className="px-3 py-2 text-gdcn-muted">EU DPP (pilot)</td>
-                                <td className="px-3 py-2 font-semibold text-gdcn-red">Missing</td>
-                                <td className="px-3 py-2 text-gdcn-muted">—</td>
-                                <td className="px-3 py-2 text-gdcn-muted">—</td>
-                                <td className="px-3 py-2 text-gdcn-muted">—</td>
-                              </tr>
-                              <tr className="border-l-2 border-gdcn-red">
-                                <td className="px-3 py-2 font-medium text-gdcn-heading">
-                                  Disassembly instructions
-                                </td>
-                                <td className="px-3 py-2 text-gdcn-muted">EU DPP (pilot)</td>
-                                <td className="px-3 py-2 font-semibold text-gdcn-red">Missing</td>
-                                <td className="px-3 py-2 text-gdcn-muted">—</td>
-                                <td className="px-3 py-2 text-gdcn-muted">—</td>
-                                <td className="px-3 py-2 text-gdcn-muted">—</td>
-                              </tr>
-                            </tbody>
-                          </table>
-                        </div>
-                        <div className="border-t border-gdcn-border px-3 py-2">
-                          <button
-                            type="button"
-                            className="text-[12px] font-semibold text-gdcn-blue hover:underline"
-                            onClick={() => console.log('export missing fields')}
-                          >
-                            Export missing fields report
-                          </button>
                         </div>
                       </section>
                     </div>
@@ -484,6 +534,22 @@ export function ProductDetailPage() {
                     </div>
                   ) : null}
 
+                  {tab === 'requests' ? (
+                    <div className="space-y-3">
+                      <p className="text-[12px] text-gdcn-muted">
+                        Every supplier request for this product — stage, what was submitted, and every
+                        validation flag with the reason it failed.
+                      </p>
+                      {dataRequests.length === 0 ? (
+                        <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white px-4 py-8 text-center text-[13px] text-gdcn-muted shadow-card">
+                          No data requests yet for this product.
+                        </div>
+                      ) : (
+                        dataRequests.map((r) => <DataRequestTimeline key={r.id} request={r} />)
+                      )}
+                    </div>
+                  ) : null}
+
                   {tab === 'documents' ? (
                     <div
                       className={cn(
@@ -504,7 +570,7 @@ export function ProductDetailPage() {
                               std: 'GOTS',
                               sup: 'Green Textile BD',
                               date: 'May 10 2026',
-                              exp: '—',
+                              exp: isLos ? 'Dec 31 2026' : '—',
                               parsed: 'Parsed',
                               v: 'Valid',
                             },
@@ -688,7 +754,7 @@ export function ProductDetailPage() {
                     <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
                       <div className="text-[15px] font-semibold text-gdcn-heading">Validation checklist</div>
                       <div className="mt-1 text-[12px] text-gdcn-muted">
-                        {overridden ? '7 of 7 checks passed' : '6 of 7 checks passed — 1 flag to resolve'}
+                        {isLos ? validationChecklistSummary : '6 of 7 checks passed — 1 flag to resolve'}
                       </div>
                       <div className="mt-4 space-y-2">
                         {(
@@ -698,7 +764,10 @@ export function ProductDetailPage() {
                             { label: 'Product category', state: 'pass' as const },
                             {
                               label: 'Quantity vs PO',
-                              state: (overridden ? 'pass' : 'flag') as 'pass' | 'flag',
+                              state:
+                                isLos && validationFlag === 'overridden'
+                                  ? ('pass' as const)
+                                  : ('flag' as const),
                               qty: true,
                             },
                             { label: 'TC fields complete', state: 'pass' as const },
@@ -706,21 +775,60 @@ export function ProductDetailPage() {
                             { label: 'Standard version', state: 'pass' as const },
                           ] as const
                         ).map((item) => {
-                          const showQty =
-                            'qty' in item && item.qty && item.state === 'flag' && !overridden
-                          const rowLabel = showQty ? `⚠ ${qtyCopy.headerFlag}` : item.label
+                          const isQtyRow = 'qty' in item && item.qty
+                          const showQtyFlag =
+                            isQtyRow &&
+                            isLos &&
+                            validationFlag === 'open' &&
+                            item.state === 'flag'
+                          const showQtyConfirmed =
+                            isQtyRow && isLos && validationFlag === 'confirmed'
+                          const showQtyOverridden =
+                            isQtyRow && isLos && validationFlag === 'overridden'
+                          const rowLabel = showQtyFlag
+                            ? qtyCopy.headerFlag
+                            : item.label
+                          const statusLabel = showQtyConfirmed
+                            ? 'Confirmed — pending supplier correction'
+                            : showQtyOverridden
+                              ? 'Overridden'
+                              : item.state === 'pass'
+                                ? 'Passed'
+                                : 'Flagged'
+
                           return (
                             <div key={item.label}>
                               <div
                                 className={cn(
                                   'flex items-center justify-between rounded-md border-[0.5px] border-gdcn-border px-3 py-2',
-                                  item.state === 'flag' && 'bg-amber-50/50',
+                                  showQtyFlag && 'bg-amber-50/50',
+                                  showQtyConfirmed && 'bg-blue-50/60',
+                                  showQtyOverridden && 'bg-neutral-100',
                                 )}
                               >
                                 <div className="flex items-center gap-2 text-[13px] font-medium text-gdcn-heading">
-                                  {item.state === 'pass' ? (
+                                  {item.state === 'pass' && !showQtyFlag && !showQtyConfirmed ? (
                                     <CheckCircle2
                                       className="h-4 w-4 text-emerald-700"
+                                      strokeWidth={1.75}
+                                    />
+                                  ) : showQtyConfirmed ? (
+                                    <span
+                                      className="grid h-4 w-4 place-items-center text-[10px]"
+                                      aria-hidden
+                                    >
+                                      🔵
+                                    </span>
+                                  ) : showQtyFlag ? (
+                                    <span
+                                      className="grid h-4 w-4 place-items-center text-[10px]"
+                                      aria-hidden
+                                    >
+                                      ⚠️
+                                    </span>
+                                  ) : showQtyOverridden ? (
+                                    <ShieldCheck
+                                      className="h-4 w-4 text-neutral-500"
                                       strokeWidth={1.75}
                                     />
                                   ) : (
@@ -731,11 +839,20 @@ export function ProductDetailPage() {
                                   )}
                                   {rowLabel}
                                 </div>
-                                <div className="text-micro font-semibold text-gdcn-muted">
-                                  {item.state === 'pass' ? 'Passed' : 'Flagged'}
+                                <div
+                                  className={cn(
+                                    'max-w-[200px] text-right text-micro font-semibold',
+                                    showQtyOverridden
+                                      ? 'text-neutral-600'
+                                      : showQtyConfirmed
+                                        ? 'text-blue-800'
+                                        : 'text-gdcn-muted',
+                                  )}
+                                >
+                                  {statusLabel}
                                 </div>
                               </div>
-                              {showQty ? (
+                              {showQtyFlag ? (
                                 <div className="mt-2 rounded-md border border-amber-200/80 bg-amber-50/40 px-3 py-2 text-[12px] leading-snug text-gdcn-heading">
                                   <div>{qtyCopy.tcLine}</div>
                                   <div>{qtyCopy.poLine}</div>
@@ -745,9 +862,15 @@ export function ProductDetailPage() {
                                   </p>
                                 </div>
                               ) : null}
-                              {'qty' in item && item.qty && overridden ? (
+                              {showQtyConfirmed ? (
+                                <p className="mt-2 text-[12px] leading-snug text-gdcn-heading">
+                                  Flagged and logged. Supplier notified to resubmit correct weight
+                                  documentation.
+                                </p>
+                              ) : null}
+                              {showQtyOverridden ? (
                                 <p className="mt-1 text-[11px] italic text-gdcn-muted">
-                                  Overridden by eleonora@teddygroup.com — {formatAuditDate()}
+                                  Overridden by Account owner — {formatAuditDate()}
                                 </p>
                               ) : null}
                             </div>
@@ -755,27 +878,25 @@ export function ProductDetailPage() {
                         })}
                       </div>
 
-                      {!overridden ? (
+                      {isLos && validationFlag === 'open' ? (
                         <div className="mt-4 flex flex-wrap gap-2">
                           <button
                             type="button"
                             className="rounded-md bg-gdcn-blue px-3 py-1.5 text-[12px] font-semibold text-white shadow-card"
-                            onClick={() =>
-                              pushToast('success', 'Flag confirmed — proceed to CB review')
-                            }
+                            onClick={() => {
+                              setValidationFlag('confirmed')
+                              pushToast(
+                                'success',
+                                'Flag confirmed — supplier notification queued',
+                              )
+                            }}
                           >
                             Confirm flag
                           </button>
                           <button
                             type="button"
                             className="rounded-md border-[0.5px] border-gdcn-border bg-white px-3 py-1.5 text-[12px] font-semibold text-gdcn-heading shadow-card"
-                            onClick={() => {
-                              setOverridden(true)
-                              pushToast(
-                                'warning',
-                                'All checks passed — CB packet ready to generate',
-                              )
-                            }}
+                            onClick={() => setOverrideModalOpen(true)}
                           >
                             Override
                           </button>
@@ -784,70 +905,6 @@ export function ProductDetailPage() {
                     </div>
                   ) : null}
 
-                  {tab === 'passport' ? (
-                    <div className="space-y-3">
-                      <div className="flex flex-wrap items-start justify-between gap-3">
-                        <div>
-                          <div className="text-[15px] font-semibold text-gdcn-heading">
-                            DPP Preview — Draft (not published)
-                          </div>
-                          <div className="mt-1 text-[12px] text-gdcn-muted">
-                            Public layout preview with placeholder gaps.
-                          </div>
-                        </div>
-                        <div
-                          className="grid h-12 w-12 place-items-center rounded-full ring-2 ring-amber-300/70"
-                          title={`DPP completeness: ${product.dppCompleteness}%`}
-                          aria-label={`DPP completeness ${product.dppCompleteness}%`}
-                        >
-                          <span className="text-[12px] font-semibold text-gdcn-heading">
-                            DPP {product.dppCompleteness}%
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
-                        <div className="text-[13px] font-semibold text-gdcn-heading">{product.name}</div>
-                        <div className="mt-3 grid gap-2 text-[12px] text-gdcn-muted min-[1200px]:grid-cols-2">
-                          <div>
-                            <div className="text-micro font-semibold text-gdcn-heading">Material</div>
-                            <div>100% organic linen</div>
-                          </div>
-                          <div>
-                            <div className="text-micro font-semibold text-gdcn-heading">Origin</div>
-                            <div>Bangladesh</div>
-                          </div>
-                          <div>
-                            <div className="text-micro font-semibold text-gdcn-heading">Manufacturing</div>
-                            <div>GOTS-certified cut & sew</div>
-                          </div>
-                          <div>
-                            <div className="text-micro font-semibold text-gdcn-heading">Certification</div>
-                            <div>GOTS · TC pending publish</div>
-                          </div>
-                          <div className="min-[1200px]:col-span-2">
-                            <div className="text-micro font-semibold text-gdcn-heading">Footprint</div>
-                            <div>—</div>
-                          </div>
-                          <div className="min-[1200px]:col-span-2">
-                            <div className="text-micro font-semibold text-gdcn-heading">Repairability</div>
-                            <div>—</div>
-                          </div>
-                        </div>
-                      </div>
-
-                      <div>
-                        <button
-                          type="button"
-                          disabled
-                          title={`Complete all DPP fields to publish (currently ${product.dppCompleteness}% — need 80%)`}
-                          className="cursor-not-allowed rounded-md bg-neutral-200 px-3 py-2 text-[12px] font-semibold text-gdcn-muted"
-                        >
-                          Publish passport
-                        </button>
-                      </div>
-                    </div>
-                  ) : null}
                 </main>
 
                 <aside className="min-w-0 min-[1200px]:sticky min-[1200px]:top-3">
@@ -886,12 +943,6 @@ export function ProductDetailPage() {
                           {product.completeness}% — Ready
                         </span>
                       </div>
-                      <div className="flex items-center justify-between rounded-md border-[0.5px] border-gdcn-border bg-white px-2 py-1.5">
-                        <span className="text-gdcn-muted">DPP Readiness</span>
-                        <span className="font-semibold text-amber-800">
-                          {product.dppCompleteness}% — Incomplete
-                        </span>
-                      </div>
                     </div>
 
                     <div className="mt-3 space-y-2">
@@ -914,13 +965,6 @@ export function ProductDetailPage() {
                       <button
                         type="button"
                         className="w-full rounded-md border-[0.5px] border-gdcn-border bg-white px-3 py-2 text-[12px] font-semibold text-gdcn-heading shadow-card"
-                        onClick={() => setTab('passport')}
-                      >
-                        Preview passport
-                      </button>
-                      <button
-                        type="button"
-                        className="w-full rounded-md border-[0.5px] border-gdcn-border bg-white px-3 py-2 text-[12px] font-semibold text-gdcn-heading shadow-card"
                         onClick={() => console.log('missing fields report')}
                       >
                         Download missing fields report
@@ -933,6 +977,58 @@ export function ProductDetailPage() {
           )}
         </div>
       </div>
+
+      <AppModal
+        open={overrideModalOpen}
+        onClose={() => setOverrideModalOpen(false)}
+        title="Override validation flag"
+        widthClassName="max-w-[480px]"
+      >
+        <div className="space-y-3 text-[13px]">
+          <label className="block">
+            <span className="text-[12px] font-semibold text-gdcn-heading">Reason for override</span>
+            <select
+              className="mt-1 w-full rounded-lg border-[0.5px] border-gdcn-border bg-white px-3 py-2 text-gdcn-heading outline-none"
+              value={overrideReason}
+              onChange={(e) => setOverrideReason(e.target.value)}
+            >
+              <option>Weight difference within acceptable commercial tolerance</option>
+              <option>Replacement TC has been requested</option>
+              <option>Error in original PO — corrected version uploaded</option>
+              <option>Other (add note)</option>
+            </select>
+          </label>
+          <label className="block">
+            <span className="text-[12px] font-semibold text-gdcn-heading">Add a note (optional)</span>
+            <textarea
+              className="mt-1 min-h-[88px] w-full resize-y rounded-lg border-[0.5px] border-gdcn-border px-3 py-2 outline-none"
+              value={overrideNote}
+              onChange={(e) => setOverrideNote(e.target.value)}
+              placeholder="Optional context for the audit trail…"
+            />
+          </label>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              className="rounded-md border-[0.5px] border-gdcn-border bg-white px-3 py-1.5 text-[12px] font-semibold text-gdcn-heading shadow-card"
+              onClick={() => setOverrideModalOpen(false)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="rounded-md bg-gdcn-blue px-3 py-1.5 text-[12px] font-semibold text-white shadow-card hover:bg-blue-700"
+              onClick={() => {
+                setOverrideModalOpen(false)
+                setValidationFlag('overridden')
+                pushToast('success', 'Override recorded by Account owner')
+              }}
+            >
+              Confirm override
+            </button>
+          </div>
+        </div>
+      </AppModal>
 
       <OutreachSlideover
         open={mailOpen}

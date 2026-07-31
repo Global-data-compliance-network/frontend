@@ -44,46 +44,38 @@ const cards = [
     label: 'Products tracked',
     value: '48',
     sub: '+3 added this week',
-    danger: false,
+    warn: false,
     spark: null as null | number[],
   },
   {
     key: 'compliance',
-    label: 'Avg compliance',
+    label: 'Avg. compliance',
     value: '67%',
-    sub: null,
-    danger: false,
+    sub: '↑4% from last month',
+    warn: false,
     spark: spark,
   },
   {
-    key: 'tc',
-    label: 'TC workflows active',
-    value: '12',
-    sub: '4 ready to submit',
-    danger: false,
-    spark: null,
-  },
-  {
-    key: 'passports',
-    label: 'Passports published',
+    key: 'cb-ready',
+    label: 'CB templates ready',
     value: '21',
-    sub: '6 drafts ready',
-    danger: false,
+    sub: '6 pending compliance review',
+    warn: false,
     spark: null,
   },
   {
-    key: 'alerts',
-    label: 'Active alerts',
-    value: '7',
-    sub: '3 critical',
-    danger: true,
+    key: 'requests',
+    label: 'Data Requests Open',
+    value: '134',
+    sub: '12 suppliers yet to respond',
+    warn: true,
     spark: null,
   },
 ] as const
 
 export function StatCardRow({ loaded }: { loaded: boolean }) {
   return (
-    <div className="grid grid-cols-2 gap-3 min-[1200px]:grid-cols-5 sm:grid-cols-3 lg:grid-cols-5">
+    <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
       {cards.map((c, idx) => (
         <motion.button
           key={c.key}
@@ -95,7 +87,7 @@ export function StatCardRow({ loaded }: { loaded: boolean }) {
           className={cn(
             'group flex min-h-[76px] flex-col rounded-lg border-[0.5px] border-gdcn-border bg-white p-3 text-left shadow-card transition',
             'hover:-translate-y-0.5 hover:shadow-elevated',
-            c.danger && 'border-red-100',
+            c.warn && 'border-amber-100',
           )}
         >
           <div className="text-micro font-medium uppercase tracking-wide text-gdcn-muted">
@@ -105,29 +97,14 @@ export function StatCardRow({ loaded }: { loaded: boolean }) {
             <div
               className={cn(
                 'text-[22px] font-semibold leading-none tracking-tight',
-                c.danger ? 'text-gdcn-red' : 'text-gdcn-heading',
+                c.warn ? 'text-gdcn-amber' : 'text-gdcn-heading',
               )}
             >
               {c.value}
             </div>
             {c.spark ? <MiniSparkline values={[...c.spark]} /> : null}
           </div>
-          <div className="mt-1 flex min-h-[16px] items-center">
-            {c.sub ? (
-              <div
-                className={cn(
-                  'text-[12px] text-gdcn-muted',
-                  c.danger && 'font-medium text-gdcn-red',
-                )}
-              >
-                {c.sub}
-              </div>
-            ) : c.spark ? (
-              <div className="text-micro text-transparent select-none"> </div>
-            ) : (
-              <div className="text-micro text-transparent">—</div>
-            )}
-          </div>
+          <div className="mt-1 text-[12px] text-gdcn-muted">{c.sub}</div>
         </motion.button>
       ))}
     </div>

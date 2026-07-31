@@ -5,8 +5,6 @@ import { ProductsPage } from './pages/products/ProductsPage'
 import { ProductDetailPage } from './pages/product/ProductDetailPage'
 import { SuppliersPage } from './pages/suppliers/SuppliersPage'
 import { ValidationPage } from './pages/validation/ValidationPage'
-import { PassportsPage } from './pages/passports/PassportsPage'
-import { SettingsPage } from './pages/settings/SettingsPage'
 import { SupplierPortalPage } from './pages/portal/SupplierPortalPage'
 
 export default function App() {
@@ -19,8 +17,6 @@ export default function App() {
           <Route path="/products/:sku" element={<ProductDetailPage />} />
           <Route path="/suppliers" element={<SuppliersPage />} />
           <Route path="/validation" element={<ValidationPage />} />
-          <Route path="/passports" element={<PassportsPage />} />
-          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/portal/:token" element={<SupplierPortalPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -1,0 +1,359 @@
+// GDCN Pilot — Database Schema (v3)
+// Scope: exactly the three-stage pipeline in architecture.md — Collect → Validate → CB Template.
+// Every field traces to a requirement ID in requirements.md (C1–C7, V1–V8, T1–T6) or a
+// non-functional requirement. No passport, risk-scoring, retailer, or billing fields — by design.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ── Enums ────────────────────────────────────────────────
+
+enum ConnectionType {
+  ERP    // data pulled via API adapter (C2 — may be stubbed at pilot)
+  PORTAL // tokenized link, no login (C3)
+}
+
+// C7 dashboard vocabulary, verbatim.
+enum RequestStatus {
+  INVITED
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+// Lifecycle of one asked-for field on a DataRequest (C4 form rendering, V8 reopen).
+enum RequestedFieldStatus {
+  PENDING   // asked, nothing submitted yet
+  SUBMITTED // supplier answered, awaiting validation
+  REOPENED  // failed validation — this field (only) is editable again on the supplier link (V8)
+  ACCEPTED  // passed validation; locked
+}
+
+enum FieldSource {
+  PORTAL   // supplier typed/uploaded it on the token link (C5)
+  ERP_PULL // came from the ERP adapter (C2)
+  MANUAL   // compliance manager entered it by hand (fallback)
+}
+
+enum ValidationStatus {
+  PASS
+  FAIL
+  NEEDS_REVIEW
+}
+
+// What a compliance manager did about a non-passing ValidationResult (human-in-the-loop, arch §1 step 6).
+enum ResolutionAction {
+  CONFIRMED  // flag upheld — field goes back to supplier (V8)
+  OVERRIDDEN // manager accepted the value despite the flag; reason + who + when recorded
+}
+
+// T5 vocabulary, verbatim.
+enum ApplicationStatus {
+  DRAFT
+  SENT
+  SIGNED_RETURNED
+}
+
+enum DeliveryMethod {
+  DOWNLOAD // manager downloaded and sent it themselves (T4)
+  EMAIL    // system emailed it to the CB contact (T4)
+}
+
+// Pilot targets only (req §7 open question names GRS/OCS/GOTS; RCS is in active pilot data).
+// Adding a standard later is a migration — deliberately, so it's a conscious decision.
+enum Standard {
+  GOTS
+  GRS
+  OCS
+  RCS
+}
+
+// ── Identity ─────────────────────────────────────────────
+
+// Brand-side login (compliance manager). Suppliers never get a row here — they are
+// token-only (C3/C5); the CB never logs in at all (req §4). Kept minimal: no roles enum
+// until a second role actually exists.
+model User {
+  id             String       @id @default(cuid())
+  organisationId String
+  organisation   Organisation @relation(fields: [organisationId], references: [id])
+  email          String       @unique
+  name           String
+  createdAt      DateTime     @default(now())
+
+  resolvedValidationResults ValidationResult[]
+  reviewedApplications      CBApplication[]    @relation("ApplicationReviewer")
+  statusUpdatedApplications CBApplication[]    @relation("ApplicationStatusUpdater")
+}
+
+// Single-tenant at pilot (arch §6) — the table exists so queries are already tenant-shaped,
+// but there is no RLS/multi-tenant machinery.
+model Organisation {
+  id        String   @id @default(cuid())
+  name      String
+  createdAt DateTime @default(now())
+
+  users     User[]
+  products  Product[]
+  suppliers Supplier[]
+}
+
+// ── Stage 0: Product + BOM (C1) ──────────────────────────
+
+model Product {
+  id                   String       @id @default(cuid())
+  organisationId       String
+  organisation         Organisation @relation(fields: [organisationId], references: [id])
+  sku                  String
+  name                 String
+  category             String? // V4 compares the certificate's scope against this
+  season               String?
+  countryOfManufacture String?
+  createdAt            DateTime     @default(now())
+  updatedAt            DateTime     @updatedAt
+
+  bomItems       BOMItem[]
+  cbApplications CBApplication[]
+
+  @@unique([organisationId, sku])
+}
+
+model BOMItem {
+  id                 String   @id @default(cuid())
+  productId          String
+  product            Product  @relation(fields: [productId], references: [id])
+  materialName       String // e.g. "recycled polyester shell"
+  standard           Standard // C1: which certificate standard applies to this material
+  compositionPercent Decimal? @db.Decimal(5, 2) // share of the product this material is (BOM line data)
+  thresholdPercent   Decimal? @db.Decimal(5, 2) // V1: the standard's minimum recycled/organic %
+  // V5: every processing step that must show chain-of-custody, e.g. ["spinning","dyeing","weaving"].
+  // The chain_of_custody_completeness rule diffs SubmittedField.processStep values against this list.
+  requiredProcessSteps String[]
+  notes                String?
+
+  dataRequests DataRequest[]
+}
+
+// ── Stage 1: Suppliers + DataRequests (C2–C7) ────────────
+
+model Supplier {
+  id             String         @id @default(cuid())
+  organisationId String
+  organisation   Organisation   @relation(fields: [organisationId], references: [id])
+  name           String
+  contactEmail   String
+  contactPhone   String?
+  connectionType ConnectionType @default(PORTAL)
+  erpConfig      Json? // adapter connection details when connectionType = ERP (C2); shape owned by the adapter
+
+  dataRequests DataRequest[]
+
+  @@unique([organisationId, contactEmail])
+}
+
+// One request to one supplier for one BOM item's data scope (arch §2).
+// Re-requests after failed validation do NOT create a new DataRequest — the specific
+// RequestedField is reopened instead (V8). Hence the uniqueness constraint below.
+model DataRequest {
+  id         String   @id @default(cuid())
+  bomItemId  String
+  bomItem    BOMItem  @relation(fields: [bomItemId], references: [id])
+  supplierId String
+  supplier   Supplier @relation(fields: [supplierId], references: [id])
+
+  // C7 dashboard column. This is a denormalized convenience for indexed filtering — the
+  // timestamps below are the source of truth. Rule: status is only ever written by the
+  // same service function that stamps the corresponding timestamp, never independently.
+  status RequestStatus @default(INVITED)
+
+  // Ties the certificate to this specific shipment (deck: "batch/order reference") and
+  // anchors V3's expiry-vs-order-date check. Set by the brand when creating the request.
+  orderReference String?
+  orderDate      DateTime?
+
+  // Portal suppliers only (C3). Time-limited rather than single-use, because V8 requires
+  // the supplier to come back through the same link to fix reopened fields (NFR: "time-limited
+  // or single-use where practical" — single-use is not practical here).
+  token          String?   @unique
+  tokenExpiresAt DateTime?
+
+  // Event log backing the C6 schedule and the supplier-timeline UI. The scheduled job
+  // compares now() against invitedAt and stamps each milestone exactly once.
+  invitedAt        DateTime  @default(now())
+  firstOpenedAt    DateTime? // supplier first opened the link → status flips to IN_PROGRESS
+  reminderSentAt   DateTime? // day 3 soft reminder (C6)
+  managerFlaggedAt DateTime? // day 10 flag on the manager's dashboard (C6)
+  escalatedAt      DateTime? // day 21 escalation (C6)
+  completedAt      DateTime? // all requested fields submitted
+
+  requestedFields   RequestedField[]
+  submittedFields   SubmittedField[]
+  validationResults ValidationResult[]
+
+  @@unique([bomItemId, supplierId])
+  @@index([status])
+}
+
+// The exact fields this request asks for — written when the DataRequest is created, from
+// the standard's field list + the BOMItem's process steps. This is what makes the supplier
+// form pre-filled and specific (C4: "only the fields needed, never a generic ask") and what
+// gives V8 a per-field state to reopen.
+model RequestedField {
+  id            String      @id @default(cuid())
+  dataRequestId String
+  dataRequest   DataRequest @relation(fields: [dataRequestId], references: [id])
+
+  // e.g. "recycled_percentage", "certificate_number", "certificate_expiry_date",
+  // "batch_reference", "chain_of_custody_doc" (req §2.1)
+  fieldKey    String
+  processStep String? // set for chain-of-custody fields: one row per required step (V5)
+  required    Boolean @default(true)
+
+  status       RequestedFieldStatus @default(PENDING)
+  reopenedAt   DateTime? // V8 audit trail: when and
+  reopenReason String? // why this field went back to the supplier
+
+  submittedFields SubmittedField[]
+
+  // Postgres treats NULL processStep values as distinct in this constraint — the service
+  // layer additionally enforces "one row per (request, fieldKey) when processStep is null".
+  @@unique([dataRequestId, fieldKey, processStep])
+}
+
+// APPEND-ONLY. What the supplier actually gave us, verbatim, with source and timestamp.
+// A resubmission after a V8 reopen is a NEW row — existing rows are never updated or
+// deleted, so the full submission history survives for audit ("supplier reported 62%,
+// failed, resubmitted 96%, passed").
+model SubmittedField {
+  id               String          @id @default(cuid())
+  dataRequestId    String
+  dataRequest      DataRequest     @relation(fields: [dataRequestId], references: [id])
+  requestedFieldId String?
+  requestedField   RequestedField? @relation(fields: [requestedFieldId], references: [id])
+
+  fieldKey    String
+  processStep String?
+
+  valueText   String?
+  valueNumber Decimal?  @db.Decimal(10, 4)
+  valueDate   DateTime? // e.g. certificate expiry — V3 checks this against orderDate/submittedAt
+  fileUrl     String? // object storage key (arch §5)
+
+  // File metadata captured at upload — V6's format/completeness rule reads these instead
+  // of re-fetching the object.
+  originalFileName String?
+  fileMimeType     String?
+  fileSizeBytes    Int?
+
+  source      FieldSource
+  submittedAt DateTime    @default(now())
+
+  validationResults ValidationResult[]
+
+  @@index([dataRequestId, fieldKey])
+}
+
+// ── Stage 2: Validation (V1–V8) ──────────────────────────
+
+// One row per rule execution. Field-level rules link to the exact SubmittedField version
+// they checked; request-level rules (e.g. chain_of_custody_completeness spans many fields)
+// leave submittedFieldId null. The overall Pass/Fail/Needs Review rollup for a submission
+// (V7) is COMPUTED from the latest result per rule — it is deliberately not stored anywhere,
+// so there is exactly one source of truth.
+model ValidationResult {
+  id               String          @id @default(cuid())
+  dataRequestId    String
+  dataRequest      DataRequest     @relation(fields: [dataRequestId], references: [id])
+  submittedFieldId String?
+  submittedField   SubmittedField? @relation(fields: [submittedFieldId], references: [id])
+
+  fieldKey String? // null for request-level rules
+  // One rule = one small function (rules.md §4): "threshold_check", "registry_lookup",
+  // "expiry_check", "category_match", "chain_of_custody_completeness", "format_check"
+  ruleName String
+  status   ValidationStatus
+  reason   String? // V7 + NFR: specific, human-readable — never a bare "invalid"
+
+  // Audit-safe structured snapshot of what was checked against what. Survives later edits
+  // to BOMItem.thresholdPercent etc. Examples:
+  //   threshold_check: { "reportedValue": 62, "thresholdValue": 95 }
+  //   registry_lookup: { "registry": "Textile Exchange", "matched": false, "checkedAt": "..." }
+  details Json?
+
+  validatedAt DateTime @default(now())
+
+  // Human-in-the-loop resolution (arch §1 step 6). A non-passing result stays open until a
+  // manager either confirms it (field reopens for the supplier, V8) or overrides it — with
+  // name and reason on the record. This is the accountability trail for every flag.
+  resolvedAction ResolutionAction?
+  resolvedById   String?
+  resolvedBy     User?             @relation(fields: [resolvedById], references: [id])
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  @@index([dataRequestId, ruleName])
+}
+
+// ── Stage 3: CB Template + Application (T1–T6) ───────────
+
+// One CB's application format as DATA (arch §4, rules.md: config over code). A new CB or
+// a new standard at an existing CB = a new row, never a code branch.
+model CBTemplate {
+  id           String   @id @default(cuid())
+  cbName       String // e.g. "Control Union", "Bureau Veritas"
+  standard     Standard
+  contactEmail String? // where the EMAIL delivery method sends the application (T4)
+  // Field mapping + output format definition: which validated fieldKeys land where,
+  // in what layout. Owned by the template engine, versioned by migration of this row.
+  templateConfig Json
+
+  cbApplications CBApplication[]
+
+  @@unique([cbName, standard])
+}
+
+// The generated, filled application for one product (T1). Created in DRAFT only once all
+// required RequestedFields on the product's BOM items are ACCEPTED (arch §3.3.1).
+//
+// T6 — deliberately absent: there are no signature, issuance, or certificate-number-granting
+// fields on this model. GDCN prepares paperwork; the CB signs outside the system.
+model CBApplication {
+  id           String     @id @default(cuid())
+  productId    String
+  product      Product    @relation(fields: [productId], references: [id])
+  cbTemplateId String
+  cbTemplate   CBTemplate @relation(fields: [cbTemplateId], references: [id])
+
+  status ApplicationStatus @default(DRAFT)
+
+  generatedFileUrl String? // rendered output in object storage (T1/T4)
+  generatedAt      DateTime?
+
+  // T3: proof the compliance manager reviewed before anything left the system.
+  reviewedById String?
+  reviewedBy   User?     @relation("ApplicationReviewer", fields: [reviewedById], references: [id])
+  reviewedAt   DateTime?
+
+  // T4: how and where it was handed off.
+  sentAt      DateTime?
+  sentVia     DeliveryMethod?
+  sentToEmail String?
+
+  returnedAt DateTime? // CB signed/returned (T5)
+
+  // T5: status changes are manual (GDCN has no visibility into the CB's process), so every
+  // change records who made it and when.
+  statusUpdatedById String?
+  statusUpdatedBy   User?     @relation("ApplicationStatusUpdater", fields: [statusUpdatedById], references: [id])
+  statusUpdatedAt   DateTime?
+
+  createdAt DateTime @default(now())
+
+  @@index([productId, status])
+}

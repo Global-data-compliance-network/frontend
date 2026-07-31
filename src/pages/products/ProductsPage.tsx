@@ -6,7 +6,6 @@ import {
   Filter,
   LayoutGrid,
   List,
-  MoreHorizontal,
   Search,
   Plus,
   ChevronLeft,
@@ -18,12 +17,11 @@ import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { useSimulatedLoad } from '../../hooks/useSimulatedLoad'
 import { useToast } from '../../context/ToastContext'
 import { cn } from '../../lib/cn'
-import { certPillCn } from '../../lib/certColours'
-import { StatusBadge } from '../../components/ui/StatusBadge'
 import type { Cert, Season, TcStatus, CatalogProduct } from '../../data/productsCatalog'
 import {
   ALL_PRODUCTS,
   PAGE_SIZE,
+  TOTAL_SKU_COUNT,
   getPrimaryOutreachEmail,
 } from '../../data/productsCatalog'
 import { CsvImportModal } from '../../components/csv/CsvImportModal'
@@ -31,14 +29,8 @@ import {
   OutreachSlideover,
   buildOutreachBody,
 } from '../../components/outreach/OutreachSlideover'
-import {
-  ProductGridView,
-  SupplierPopover,
-  certPill,
-  completenessBar,
-  statusPill,
-  actionLabel,
-} from './ProductsViewBits'
+import { ProductGridView, certPill, statusPill } from './ProductsViewBits'
+import { ProductsDataTable } from './ProductsDataTable'
 
 const CERTS: Cert[] = ['GOTS', 'GRS', 'OCS', 'RCS']
 const STATUSES: TcStatus[] = [
@@ -403,8 +395,18 @@ export function ProductsPage() {
             </div>
 
             <div className="mt-2 text-[12px] font-medium text-gdcn-muted">
-              Showing{' '}
-              <span className="tabular-nums text-gdcn-heading">{sorted.length}</span> products
+              {sorted.length === TOTAL_SKU_COUNT ? (
+                <>
+                  Showing{' '}
+                  <span className="tabular-nums text-gdcn-heading">{TOTAL_SKU_COUNT}</span> products
+                </>
+              ) : (
+                <>
+                  Showing{' '}
+                  <span className="tabular-nums text-gdcn-heading">{sorted.length}</span> of{' '}
+                  <span className="tabular-nums text-gdcn-heading">{TOTAL_SKU_COUNT}</span> products
+                </>
+              )}
             </div>
           </div>
 
@@ -437,148 +439,48 @@ export function ProductsPage() {
               </button>
             </div>
           ) : view === 'table' ? (
-            <div className="overflow-hidden rounded-lg border-[0.5px] border-gdcn-border bg-white shadow-card">
-              <div className="overflow-x-auto">
-                <table className="min-w-[1180px] w-full border-collapse">
-                  <thead className="bg-[#fafafa] text-left text-micro font-semibold text-gdcn-muted">
-                    <tr>
-                      <th className="border-b border-gdcn-border px-3 py-2">
-                        <input
-                          type="checkbox"
-                          checked={allSelectedOnPage}
-                          onChange={() => {
-                            setSelected((prev) => {
-                              const n = new Set(prev)
-                              if (allSelectedOnPage) {
-                                pageSlice.forEach((r) => n.delete(r.id))
-                              } else {
-                                pageSlice.forEach((r) => n.add(r.id))
-                              }
-                              return n
-                            })
-                          }}
-                          className="h-3.5 w-3.5 rounded border-gdcn-border"
-                        />
-                      </th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">Product</th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">PO Number</th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">Category</th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">Certs</th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">Suppliers</th>
-                      <th
-                        className="border-b border-gdcn-border px-3 py-2 font-semibold"
-                        title="Transaction certificate data completeness"
-                      >
-                        TC completeness
-                      </th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">TC Status</th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold">Action</th>
-                      <th className="border-b border-gdcn-border px-3 py-2 font-semibold" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageSlice.map((r) => (
-                      <tr
-                        key={r.id}
-                        onClick={() => navigate(`/products/${encodeURIComponent(r.sku)}`)}
-                        className="cursor-pointer text-[13px] text-gdcn-heading transition hover:bg-neutral-50"
-                      >
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <input
-                            type="checkbox"
-                            checked={selected.has(r.id)}
-                            onClick={(e) => e.stopPropagation()}
-                            onChange={() =>
-                              setSelected((prev) => {
-                                const n = new Set(prev)
-                                if (n.has(r.id)) n.delete(r.id)
-                                else n.add(r.id)
-                                return n
-                              })
-                            }
-                            className="h-3.5 w-3.5 rounded border-gdcn-border"
-                          />
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <div className="font-medium">{r.name}</div>
-                          <div className="font-mono text-micro text-gdcn-muted">{r.sku}</div>
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <span className="font-mono text-[12px] text-gdcn-muted">{r.po}</span>
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <div className="text-[13px] text-gdcn-muted">{r.category}</div>
-                          <div className="text-micro text-gdcn-muted">{r.season}</div>
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <span className={certPillCn(r.cert)}>{r.cert}</span>
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <SupplierPopover count={r.suppliers} names={r.supplierNames} />
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          {completenessBar(r.completeness)}
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <StatusBadge variant="tc" status={r.status} />
-                        </td>
-                        <td className="border-b border-gdcn-border px-3 py-2 align-middle">
-                          <button
-                            type="button"
-                            className="rounded-md border-[0.5px] border-gdcn-border bg-white px-2 py-1 text-micro font-semibold text-gdcn-heading shadow-card transition hover:bg-neutral-50"
-                            onClick={(e) => handleRowAction(r, e)}
-                          >
-                            {actionLabel(r.status)}
-                          </button>
-                        </td>
-                        <td className="relative border-b border-gdcn-border px-2 py-2 align-middle">
-                          <div data-gdcn-row-menu="true" className="relative inline-flex">
-                            <button
-                              type="button"
-                              className="grid h-8 w-8 place-items-center rounded-md border-[0.5px] border-gdcn-border bg-white text-gdcn-heading shadow-card transition hover:shadow-elevated"
-                              onClick={(e) => {
-                                e.stopPropagation()
-                                setMenuId((v) => (v === r.id ? null : r.id))
-                              }}
-                              aria-label="Row actions"
-                            >
-                              <MoreHorizontal className="h-4 w-4" strokeWidth={1.75} />
-                            </button>
-                            {menuId === r.id ? (
-                              <div className="absolute right-0 top-10 z-30 w-40 rounded-lg border-[0.5px] border-gdcn-border bg-white p-1 shadow-elevated">
-                                {(['Edit', 'Duplicate', 'Delete', 'Export'] as const).map((act) => (
-                                  <button
-                                    key={act}
-                                    type="button"
-                                    className="flex w-full rounded-md px-2 py-1.5 text-left text-[12px] font-medium text-gdcn-heading hover:bg-neutral-50"
-                                    onClick={(e) => {
-                                      e.stopPropagation()
-                                      setMenuId(null)
-                                      if (act === 'Edit')
-                                        navigate(`/products/${encodeURIComponent(r.sku)}`)
-                                    }}
-                                  >
-                                    {act}
-                                  </button>
-                                ))}
-                              </div>
-                            ) : null}
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            <div className="overflow-hidden rounded-lg border border-gdcn-border bg-white">
+              <ProductsDataTable
+                rows={pageSlice}
+                selected={selected}
+                allSelectedOnPage={allSelectedOnPage}
+                onTogglePageSelect={() => {
+                  setSelected((prev) => {
+                    const n = new Set(prev)
+                    if (allSelectedOnPage) {
+                      pageSlice.forEach((r) => n.delete(r.id))
+                    } else {
+                      pageSlice.forEach((r) => n.add(r.id))
+                    }
+                    return n
+                  })
+                }}
+                onToggleRow={(id) =>
+                  setSelected((prev) => {
+                    const n = new Set(prev)
+                    if (n.has(id)) n.delete(id)
+                    else n.add(id)
+                    return n
+                  })
+                }
+                onRowClick={(sku) => navigate(`/products/${encodeURIComponent(sku)}`)}
+                onRowAction={handleRowAction}
+                menuId={menuId}
+                onMenuToggle={(id) => setMenuId((v) => (v === id ? null : id))}
+                onMenuAction={(act, product) => {
+                  setMenuId(null)
+                  if (act === 'Edit') navigate(`/products/${encodeURIComponent(product.sku)}`)
+                }}
+              />
 
-              <div className="flex items-center justify-between gap-3 border-t border-gdcn-border px-3 py-2">
+              <div className="flex items-center justify-between gap-3 border-t border-gdcn-border bg-neutral-50/50 px-4 py-2.5">
                 <div className="text-[12px] text-gdcn-muted">
                   Showing{' '}
                   <span className="font-mono tabular-nums text-gdcn-heading">
                     {(safePage - 1) * PAGE_SIZE + 1}–
                     {Math.min(safePage * PAGE_SIZE, mergedSorted.length)}
                   </span>{' '}
-                  of <span className="tabular-nums text-gdcn-heading">{mergedSorted.length}</span>
+                  of <span className="tabular-nums text-gdcn-heading">{TOTAL_SKU_COUNT}</span>
                 </div>
                 <div className="flex items-center gap-1">
                   <button
@@ -662,7 +564,7 @@ export function ProductsPage() {
             animate={{ y: 0, opacity: 1 }}
             exit={{ y: 24, opacity: 0 }}
             transition={{ duration: 0.18 }}
-            className="fixed bottom-5 left-1/2 z-[55] flex w-[min(880px,calc(100vw-2rem))] -translate-x-1/2 items-center justify-between gap-3 rounded-xl border-[0.5px] border-gdcn-border bg-white px-3 py-2 shadow-[0_18px_55px_rgba(15,23,42,0.16)]"
+            className="fixed bottom-5 left-1/2 z-[55] flex w-[min(640px,calc(100vw-2rem))] -translate-x-1/2 items-center justify-between gap-4 rounded-lg border border-gdcn-border bg-white px-4 py-2.5 shadow-[0_12px_40px_rgba(15,23,42,0.14)]"
           >
             <div className="text-[13px] font-semibold text-gdcn-heading">
               {selected.size} selected
@@ -673,7 +575,7 @@ export function ProductsPage() {
                 className="rounded-md bg-gdcn-blue px-3 py-1.5 text-[12px] font-semibold text-white shadow-card"
                 onClick={() => setBulkOutreach(true)}
               >
-                Send outreach
+                Send outreach to all ({selected.size})
               </button>
               <button
                 type="button"

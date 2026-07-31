@@ -1,7 +1,7 @@
 import { cn } from '../../lib/cn'
 
 const base =
-  'inline-flex max-w-[220px] items-center rounded-full px-2 py-[2px] text-[11px] font-medium whitespace-normal'
+  'inline-flex max-w-[200px] items-center rounded-md px-1.5 py-0.5 text-[11px] font-medium leading-tight whitespace-nowrap'
 
 export type TcStatusLabel =
   | 'TC Ready'
@@ -16,8 +16,6 @@ export type SupplierStatusLabel =
   | 'Overdue'
   | 'Not contacted'
 
-export type PassportStatusLabel = 'Published' | 'Draft — Ready' | 'Incomplete'
-
 type Props =
   | {
       variant: 'tc'
@@ -26,10 +24,6 @@ type Props =
   | {
       variant: 'supplier'
       status: SupplierStatusLabel | string
-    }
-  | {
-      variant: 'passport'
-      status: PassportStatusLabel | string
     }
   | {
       variant: 'alert'
@@ -69,14 +63,6 @@ function supplierTone(status: string) {
   }
 }
 
-function passportTone(status: string) {
-  if (status === 'Published')
-    return 'bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200/70'
-  if (status === 'Draft — Ready')
-    return 'bg-blue-50 text-blue-900 ring-1 ring-blue-200/70'
-  return 'bg-amber-50 text-amber-900 ring-1 ring-amber-200/70'
-}
-
 export function StatusBadge(props: Props) {
   if (props.variant === 'alert') {
     return (
@@ -93,10 +79,17 @@ export function StatusBadge(props: Props) {
     )
   }
   if (props.variant === 'tc') {
-    return <span className={cn(base, tcTone(props.status))}>{props.status}</span>
+    const label =
+      props.status === 'CB Sent' ? 'Sent to Certifier' : props.status
+    const title =
+      props.status === 'CB Sent'
+        ? 'TC application sent to Certification Body — awaiting sign-off'
+        : undefined
+    return (
+      <span className={cn(base, tcTone(props.status))} title={title}>
+        {label}
+      </span>
+    )
   }
-  if (props.variant === 'supplier') {
-    return <span className={cn(base, supplierTone(props.status))}>{props.status}</span>
-  }
-  return <span className={cn(base, passportTone(props.status))}>{props.status}</span>
+  return <span className={cn(base, supplierTone(props.status))}>{props.status}</span>
 }

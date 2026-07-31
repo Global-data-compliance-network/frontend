@@ -1,11 +1,4 @@
-import {
-  LayoutDashboard,
-  Package,
-  Building2,
-  ShieldCheck,
-  Fingerprint,
-  Settings,
-} from 'lucide-react'
+import { LayoutDashboard, Package, Building2, ShieldCheck } from 'lucide-react'
 import { Link, NavLink, useLocation } from 'react-router-dom'
 import { GdcnLogo } from '../dashboard/GdcnLogo'
 import { cn } from '../../lib/cn'
@@ -20,8 +13,6 @@ const items: Array<{
   { to: '/products', icon: Package, label: 'Products' },
   { to: '/suppliers', icon: Building2, label: 'Suppliers' },
   { to: '/validation', icon: ShieldCheck, label: 'Validation' },
-  { to: '/passports', icon: Fingerprint, label: 'Passports' },
-  { to: '/settings', icon: Settings, label: 'Settings' },
 ]
 
 const linkClass = (active: boolean) =>

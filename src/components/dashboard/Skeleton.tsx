@@ -66,19 +66,13 @@ export function RailSkeleton() {
   )
 }
 
-export function BottomSkeleton() {
+export function DeadlinesSkeleton() {
   return (
-    <div className="grid grid-cols-1 gap-4 min-[1200px]:grid-cols-2">
-      <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
-        <Shimmer className="mb-3 h-4 w-40" />
+    <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
+      <Shimmer className="mb-3 h-4 w-40" />
+      <div className="divide-y divide-transparent overflow-hidden rounded-lg border border-gdcn-border">
         {Array.from({ length: 5 }).map((_, i) => (
-          <Shimmer key={i} className="mb-2 h-10 w-full" />
-        ))}
-      </div>
-      <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white p-4 shadow-card">
-        <Shimmer className="mb-3 h-4 w-36" />
-        {Array.from({ length: 6 }).map((_, i) => (
-          <Shimmer key={i} className="mb-2 h-9 w-full" />
+          <Shimmer key={i} className="h-11 w-full" />
         ))}
       </div>
     </div>

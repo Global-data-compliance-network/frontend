@@ -5,11 +5,10 @@ import { StatCardRow } from './StatCardRow'
 import { ProductsTable } from './ProductsTable'
 import { PortfolioChart } from './PortfolioChart'
 import { AlertsPanel } from './AlertsPanel'
-import { RecentOutreach } from './RecentOutreach'
-import { BottomRow } from './BottomRow'
+import { UpcomingDeadlines } from './UpcomingDeadlines'
 import {
-  BottomSkeleton,
   ChartSkeleton,
+  DeadlinesSkeleton,
   RailSkeleton,
   StatCardSkeleton,
   TableSkeleton,
@@ -25,8 +24,8 @@ export function GdcnDashboard() {
       <div className="flex-1 overflow-y-auto">
         <div className="space-y-4 p-4 lg:p-5">
           {!loaded ? (
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
-              {Array.from({ length: 5 }).map((_, i) => (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 4 }).map((_, i) => (
                 <StatCardSkeleton key={i} />
               ))}
             </div>
@@ -34,34 +33,35 @@ export function GdcnDashboard() {
             <StatCardRow loaded={loaded} />
           )}
 
-          <div className="grid grid-cols-1 gap-4 min-[1200px]:grid-cols-[minmax(0,65fr)_minmax(280px,35fr)] min-[1200px]:gap-4">
-            <div className="min-w-0 space-y-4">
+          <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(280px,22rem)]">
+            <div className="flex min-w-0 flex-col gap-4">
               {!loaded ? (
                 <>
                   <TableSkeleton />
                   <ChartSkeleton />
+                  <DeadlinesSkeleton />
                 </>
               ) : (
                 <>
                   <ProductsTable />
                   <PortfolioChart loaded={loaded} />
+                  <UpcomingDeadlines loaded={loaded} />
                 </>
               )}
             </div>
 
-            <aside className="min-w-0 border-t border-gdcn-border bg-[#fafafa] min-[1200px]:border-l min-[1200px]:border-t-0">
+            <aside className="min-w-0 lg:sticky lg:top-4 lg:self-start">
               {!loaded ? (
-                <RailSkeleton />
+                <div className="rounded-lg border-[0.5px] border-gdcn-border bg-[#fafafa]">
+                  <RailSkeleton />
+                </div>
               ) : (
-                <>
+                <div className="rounded-lg border-[0.5px] border-gdcn-border bg-[#fafafa]">
                   <AlertsPanel loaded={loaded} />
-                  <RecentOutreach loaded={loaded} />
-                </>
+                </div>
               )}
             </aside>
           </div>
-
-          {!loaded ? <BottomSkeleton /> : <BottomRow loaded={loaded} />}
         </div>
       </div>
     </AppShell>

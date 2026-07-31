@@ -1,19 +1,15 @@
 import { useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, Folder } from 'lucide-react'
+import { Folder } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { certPillCn } from '../../lib/certColours'
 import { StatusBadge } from '../ui/StatusBadge'
 import {
   ALL_PRODUCTS,
-  getPrimaryOutreachEmail,
   type CatalogProduct,
   type TcStatus,
 } from '../../data/productsCatalog'
-import {
-  OutreachSlideover,
-  buildOutreachBody,
-} from '../outreach/OutreachSlideover'
+import { DashboardOutreachModal } from './DashboardOutreachModal'
 import { useToast } from '../../context/ToastContext'
 
 const DASHBOARD_SKUS = [
@@ -21,11 +17,20 @@ const DASHBOARD_SKUS = [
   'DJA-2026-011',
   'OCT-2026-007',
   'RNP-2026-003',
-  'MWS-2026-009',
-  'LTR-2026-002',
-  'RPJ-2026-006',
-  'CCT-2026-001',
 ] as const
+
+const OUTREACH_FIELDS: Record<string, string[]> = {
+  'OCT-2026-007': [
+    'Recycled content %',
+    'Country of origin',
+    'GOTS certificate number',
+  ],
+  'RNP-2026-003': [
+    'Recycled content %',
+    'Country of origin',
+    'GRS transaction certificate reference',
+  ],
+}
 
 function completenessColor(pct: number) {
   if (pct >= 80) return 'bg-gdcn-green'
@@ -49,14 +54,13 @@ export function ProductsTable() {
     <>
       <div className="rounded-lg border-[0.5px] border-gdcn-border bg-white shadow-card">
         <div className="flex items-center justify-between border-b border-gdcn-border px-3 py-2.5">
-          <div className="text-[13px] font-semibold text-gdcn-heading">Recent products</div>
+          <div className="text-[13px] font-semibold text-gdcn-heading">Portfolio</div>
           <button
             type="button"
-            className="flex items-center gap-1 text-[12px] font-medium text-gdcn-blue hover:underline"
+            className="flex items-center gap-0.5 text-[12px] font-medium text-gdcn-blue hover:underline"
             onClick={() => navigate('/products')}
           >
-            View all
-            <ChevronRight className="h-4 w-4" strokeWidth={2} />
+            View all →
           </button>
         </div>
 
@@ -133,7 +137,7 @@ export function ProductsTable() {
                       {status === 'Missing Data' ? (
                         <button
                           type="button"
-                          className="rounded-md border-[0.5px] border-gdcn-border bg-white px-2 py-1 text-micro font-semibold text-gdcn-heading shadow-card transition hover:bg-neutral-50"
+                          className="rounded-md bg-gdcn-blue px-2 py-1 text-micro font-semibold text-white shadow-card transition hover:bg-blue-700"
                           onClick={(e) => {
                             e.stopPropagation()
                             setOutreach(r)
@@ -162,18 +166,21 @@ export function ProductsTable() {
         </div>
       </div>
 
-      <OutreachSlideover
+      <DashboardOutreachModal
         open={outreach !== null}
-        onClose={() => setOutreach(null)}
-        draft={
+        productName={outreach?.name ?? ''}
+        supplierName={outreach?.supplierNames[0] ?? 'supplier'}
+        missingFields={
           outreach
-            ? {
-                toEmail: getPrimaryOutreachEmail(outreach),
-                subject: `Compliance data request — ${outreach.name} / ${outreach.po}`,
-                body: buildOutreachBody(outreach.name, outreach.missingTcFields ?? []),
-              }
-            : { toEmail: '', subject: '', body: '' }
+            ? (OUTREACH_FIELDS[outreach.sku] ??
+              outreach.missingTcFields ?? [
+                'Recycled content %',
+                'Country of origin',
+                'Certificate reference',
+              ])
+            : []
         }
+        onClose={() => setOutreach(null)}
         onSend={() => {
           if (!outreach) return
           const name = outreach.supplierNames[0] ?? 'supplier'
