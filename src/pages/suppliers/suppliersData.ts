@@ -134,6 +134,85 @@ export const SUPPLIER_ROWS: SupplierRow[] = [
 export const COUNTRY_FILTERS = ['Bangladesh', 'Portugal', 'Italy', 'India', 'China'] as const
 export const STATUS_FILTERS: SupplierStatus[] = ['Responded', 'Pending', 'Overdue']
 
+export type SupplierMaterial = {
+  name: string
+  kind: 'PDF' | 'IMG'
+  sizeLabel: string
+}
+
+export type SupplierOutreach = {
+  toEmail: string
+  subject: string
+  body: string
+  sentAt: string | null
+  replied: boolean
+  repliedAt: string | null
+  replyMessage: string | null
+  materials: SupplierMaterial[]
+}
+
+export function materialsForSupplier(row: SupplierRow): SupplierMaterial[] {
+  const slug = row.name.replace(/\s+/g, '_')
+  const out: SupplierMaterial[] = row.certs.map((c) => ({
+    name: `${c.label}_TransactionCertificate_${slug}.pdf`,
+    kind: 'PDF',
+    sizeLabel: '1.2 MB',
+  }))
+  out.push({ name: `Factory_audit_photos_${slug}.jpg`, kind: 'IMG', sizeLabel: '3.4 MB' })
+  return out
+}
+
+function defaultOutreachBody(row: SupplierRow): string {
+  const certList = row.certs.length ? row.certs.map((c) => c.label).join(', ') : 'the outstanding'
+  return `Hi ${row.name} team,
+
+We're preparing our compliance file and need your latest ${certList} transaction certificates and supporting evidence for the linked products below.
+
+Could you upload these at your earliest convenience?
+
+Thanks,
+Teddy Group Compliance`
+}
+
+const SUPPLIER_OUTREACH: Partial<Record<string, Partial<SupplierOutreach>>> = {
+  '1': {
+    sentAt: '5 days ago',
+    replied: true,
+    repliedAt: '3 days ago',
+    replyMessage:
+      "Hi team, please find attached our current GOTS and GRS transaction certificates plus factory audit photos for this season's lots. Let us know if anything else is needed.",
+  },
+  '3': {
+    sentAt: '13 days ago',
+    replied: false,
+    replyMessage: null,
+  },
+  '7': {
+    sentAt: '10 days ago',
+    replied: false,
+    replyMessage: null,
+  },
+}
+
+export function getSupplierOutreach(row: SupplierRow): SupplierOutreach {
+  const base: SupplierOutreach = {
+    toEmail: `sourcing@${row.name.toLowerCase().replace(/\s+/g, '')}.com`,
+    subject: `Documentation request — ${row.name}`,
+    body: defaultOutreachBody(row),
+    sentAt: row.status === 'Responded' ? row.lastContacted : row.status === 'Pending' ? null : row.lastContacted,
+    replied: row.status === 'Responded',
+    repliedAt: row.status === 'Responded' ? row.lastContacted : null,
+    replyMessage:
+      row.status === 'Responded'
+        ? `Hi team, attached are the requested documents for ${row.name}. Happy to answer any follow-up questions.`
+        : null,
+    materials: row.status === 'Responded' ? materialsForSupplier(row) : [],
+  }
+  const seeded = SUPPLIER_OUTREACH[row.id]
+  if (!seeded) return base
+  return { ...base, ...seeded }
+}
+
 export type SupplierExtra = {
   roles: string[]
   address: string

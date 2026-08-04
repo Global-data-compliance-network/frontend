@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronDown, MoreHorizontal, Search, Plus } from 'lucide-react'
+import { ChevronDown, MoreHorizontal, Search, Plus, FileText, Image as ImageIcon } from 'lucide-react'
 import { AppShell } from '../../components/shell/AppShell'
 import { TopNav } from '../../components/shell/TopNav'
 import { AppSlideover } from '../../components/ui/AppSlideover'
+import { AppModal } from '../../components/ui/AppModal'
 import { useDebouncedValue } from '../../hooks/useDebouncedValue'
 import { useSimulatedLoad } from '../../hooks/useSimulatedLoad'
 import { useToast } from '../../context/ToastContext'
@@ -18,7 +19,17 @@ import {
   type SupplierRow,
   type SupplierStatus,
   getSupplierExtra,
+  getSupplierOutreach,
+  materialsForSupplier,
 } from './suppliersData'
+
+const FLAG_BY_COUNTRY: Record<string, string> = {
+  Bangladesh: '🇧🇩',
+  Portugal: '🇵🇹',
+  Italy: '🇮🇹',
+  India: '🇮🇳',
+  China: '🇨🇳',
+}
 
 type SortKey = 'name' | 'country' | 'rateDesc' | 'rateAsc' | 'last'
 
@@ -44,8 +55,81 @@ export function SuppliersPage() {
   const [sortKey, setSortKey] = useState<SortKey>('name')
   const [sortOpen, setSortOpen] = useState(false)
   const [menuId, setMenuId] = useState<string | null>(null)
-  const [active, setActive] = useState<SupplierRow | null>(null)
-  const [detailTab, setDetailTab] = useState<'profile' | 'certs'>('profile')
+  const [activeId, setActiveId] = useState<string | null>(null)
+  const [detailTab, setDetailTab] = useState<'profile' | 'certs' | 'outreach'>('profile')
+  const [rows, setRows] = useState<SupplierRow[]>(SUPPLIER_ROWS)
+  const [outreachMap, setOutreachMap] = useState(() =>
+    Object.fromEntries(SUPPLIER_ROWS.map((r) => [r.id, getSupplierOutreach(r)])),
+  )
+  const [addOpen, setAddOpen] = useState(false)
+  const [addForm, setAddForm] = useState({ name: '', country: COUNTRY_FILTERS[0] as string, email: '' })
+  const timersRef = useRef<number[]>([])
+
+  useEffect(() => {
+    return () => {
+      timersRef.current.forEach((t) => window.clearTimeout(t))
+    }
+  }, [])
+
+  function sendOutreach(row: SupplierRow) {
+    const current = outreachMap[row.id] ?? getSupplierOutreach(row)
+    setOutreachMap((prev) => ({
+      ...prev,
+      [row.id]: { ...(prev[row.id] ?? getSupplierOutreach(row)), sentAt: 'Just now' },
+    }))
+    pushToast('success', `Outreach sent to ${row.name}`)
+    if (current.replied) return
+    const timer = window.setTimeout(() => {
+      setRows((prev) =>
+        prev.map((x) => (x.id === row.id ? { ...x, status: 'Responded', lastContacted: 'Just now' } : x)),
+      )
+      const materials = materialsForSupplier(row)
+      setOutreachMap((prev) => ({
+        ...prev,
+        [row.id]: {
+          ...(prev[row.id] ?? getSupplierOutreach(row)),
+          replied: true,
+          repliedAt: 'Just now',
+          replyMessage: `Hi team, attached are the requested documents for ${row.name}. Happy to answer any follow-up questions.`,
+          materials,
+        },
+      }))
+      pushToast(
+        'success',
+        `${row.name} replied with ${materials.length} document${materials.length === 1 ? '' : 's'} — now visible to your brand team`,
+      )
+    }, 2600)
+    timersRef.current.push(timer)
+  }
+
+  function handleAddSupplier() {
+    const name = addForm.name.trim()
+    if (!name) return
+    const id = `new-${Date.now()}`
+    const newRow: SupplierRow = {
+      id,
+      name,
+      flag: FLAG_BY_COUNTRY[addForm.country] ?? '🌍',
+      country: addForm.country,
+      productsCount: 0,
+      productNames: [],
+      certs: [],
+      responseRate: 0,
+      lastContacted: 'Never',
+      status: 'Pending',
+    }
+    setRows((prev) => [newRow, ...prev])
+    setOutreachMap((prev) => ({
+      ...prev,
+      [id]: {
+        ...getSupplierOutreach(newRow),
+        toEmail: addForm.email.trim() || `sourcing@${name.toLowerCase().replace(/\s+/g, '')}.com`,
+      },
+    }))
+    setAddOpen(false)
+    setAddForm({ name: '', country: COUNTRY_FILTERS[0] as string, email: '' })
+    pushToast('success', `${name} added — send them an outreach request to start collecting documents`)
+  }
 
   useEffect(() => {
     const onDoc = (e: MouseEvent) => {
@@ -59,22 +143,24 @@ export function SuppliersPage() {
   }, [menuId])
 
   const filtered = useMemo(() => {
-    let rows = [...SUPPLIER_ROWS]
+    let out = [...rows]
     if (dq.trim()) {
       const s = dq.toLowerCase()
-      rows = rows.filter((r) => r.name.toLowerCase().includes(s) || r.country.toLowerCase().includes(s))
+      out = out.filter((r) => r.name.toLowerCase().includes(s) || r.country.toLowerCase().includes(s))
     }
-    if (countries.size) rows = rows.filter((r) => countries.has(r.country))
-    if (statuses.size) rows = rows.filter((r) => statuses.has(r.status))
-    if (sortKey === 'name') rows.sort((a, b) => a.name.localeCompare(b.name))
-    if (sortKey === 'country') rows.sort((a, b) => a.country.localeCompare(b.country))
-    if (sortKey === 'rateDesc') rows.sort((a, b) => b.responseRate - a.responseRate)
-    if (sortKey === 'rateAsc') rows.sort((a, b) => a.responseRate - b.responseRate)
-    if (sortKey === 'last') rows.sort((a, b) => a.lastContacted.localeCompare(b.lastContacted))
-    return rows
-  }, [dq, countries, statuses, sortKey])
+    if (countries.size) out = out.filter((r) => countries.has(r.country))
+    if (statuses.size) out = out.filter((r) => statuses.has(r.status))
+    if (sortKey === 'name') out.sort((a, b) => a.name.localeCompare(b.name))
+    if (sortKey === 'country') out.sort((a, b) => a.country.localeCompare(b.country))
+    if (sortKey === 'rateDesc') out.sort((a, b) => b.responseRate - a.responseRate)
+    if (sortKey === 'rateAsc') out.sort((a, b) => a.responseRate - b.responseRate)
+    if (sortKey === 'last') out.sort((a, b) => a.lastContacted.localeCompare(b.lastContacted))
+    return out
+  }, [rows, dq, countries, statuses, sortKey])
 
+  const active = activeId ? rows.find((r) => r.id === activeId) ?? null : null
   const extra = active ? getSupplierExtra(active) : null
+  const outreach = active ? outreachMap[active.id] ?? getSupplierOutreach(active) : null
 
   return (
     <AppShell>
@@ -90,10 +176,7 @@ export function SuppliersPage() {
             <button
               type="button"
               className="rounded-md border-[0.5px] border-gdcn-border bg-white px-3 py-2 text-[12px] font-semibold text-gdcn-heading shadow-card transition hover:shadow-elevated"
-              onClick={() => {
-                console.log('add supplier manually')
-                pushToast('warning', 'Add supplier flow (demo)')
-              }}
+              onClick={() => setAddOpen(true)}
             >
               <span className="inline-flex items-center gap-1">
                 <Plus className="h-3.5 w-3.5" strokeWidth={2} />
@@ -236,8 +319,7 @@ export function SuppliersPage() {
                       <tr
                         key={r.id}
                         onClick={() => {
-                          console.log('navigate supplier', r.id)
-                          setActive(r)
+                          setActiveId(r.id)
                           setDetailTab('profile')
                         }}
                         className="cursor-pointer text-[13px] text-gdcn-heading transition hover:bg-neutral-50"
@@ -304,8 +386,7 @@ export function SuppliersPage() {
                               className="rounded-md border-[0.5px] border-gdcn-border bg-white px-2 py-1 text-micro font-semibold shadow-card hover:shadow-elevated"
                               onClick={(e) => {
                                 e.stopPropagation()
-                                console.log('send outreach', r.id)
-                                pushToast('success', 'Outreach queued (demo)')
+                                sendOutreach(r)
                               }}
                             >
                               Send outreach
@@ -353,7 +434,7 @@ export function SuppliersPage() {
 
       <AppSlideover
         open={!!active}
-        onClose={() => setActive(null)}
+        onClose={() => setActiveId(null)}
         title={active?.name}
         widthClassName="max-w-[480px]"
       >
@@ -391,6 +472,7 @@ export function SuppliersPage() {
                 [
                   ['profile', 'Profile'],
                   ['certs', 'Certifications'],
+                  ['outreach', 'Outreach'],
                 ] as const
               ).map(([k, label]) => (
                 <button
@@ -409,7 +491,93 @@ export function SuppliersPage() {
               ))}
             </div>
 
-            {detailTab === 'profile' ? (
+            {detailTab === 'outreach' && outreach ? (
+              <div className="space-y-3">
+                {!outreach.sentAt ? (
+                  <div className="rounded-lg border-[0.5px] border-dashed border-gdcn-border bg-[#fafafa] p-4 text-center">
+                    <p className="text-[12px] text-gdcn-muted">No outreach sent yet.</p>
+                    <button
+                      type="button"
+                      className="mt-2 rounded-md bg-gdcn-blue px-3 py-1.5 text-[12px] font-semibold text-white shadow-card"
+                      onClick={() => active && sendOutreach(active)}
+                    >
+                      Send outreach
+                    </button>
+                  </div>
+                ) : (
+                  <>
+                    <div className="rounded-lg border-[0.5px] border-gdcn-border bg-[#f5f8ff] p-3">
+                      <div className="flex items-center justify-between gap-2 text-micro font-semibold text-gdcn-muted">
+                        <span className="truncate font-mono">To: {outreach.toEmail}</span>
+                        <span className="shrink-0">{outreach.sentAt}</span>
+                      </div>
+                      <div className="mt-1.5 text-[12px] font-semibold text-gdcn-heading">{outreach.subject}</div>
+                      <p className="mt-1 whitespace-pre-line text-[12px] leading-relaxed text-gdcn-heading">
+                        {outreach.body}
+                      </p>
+                    </div>
+
+                    {outreach.replied ? (
+                      <div className="rounded-lg border-[0.5px] border-emerald-200 bg-emerald-50/50 p-3">
+                        <div className="flex items-center justify-between gap-2 text-micro font-semibold text-emerald-800">
+                          <span>Reply from {active?.name}</span>
+                          <span className="shrink-0">{outreach.repliedAt}</span>
+                        </div>
+                        <p className="mt-1.5 text-[12px] leading-relaxed text-gdcn-heading">
+                          {outreach.replyMessage}
+                        </p>
+                      </div>
+                    ) : (
+                      <div className="rounded-lg border-[0.5px] border-dashed border-amber-200 bg-amber-50/40 p-3 text-[12px] font-medium text-amber-900">
+                        Awaiting reply…
+                      </div>
+                    )}
+
+                    {outreach.materials.length > 0 ? (
+                      <div>
+                        <div className="text-[13px] font-semibold text-gdcn-heading">
+                          Materials uploaded by supplier
+                        </div>
+                        <p className="mt-0.5 text-micro text-gdcn-muted">
+                          Visible to every brand user on this account.
+                        </p>
+                        <div className="mt-2 space-y-1.5">
+                          {outreach.materials.map((m) => (
+                            <div
+                              key={m.name}
+                              className="flex items-center justify-between gap-2 rounded-md border-[0.5px] border-gdcn-border bg-white px-2.5 py-2"
+                            >
+                              <div className="flex min-w-0 items-center gap-2">
+                                {m.kind === 'IMG' ? (
+                                  <ImageIcon className="h-3.5 w-3.5 shrink-0 text-gdcn-muted" strokeWidth={1.75} />
+                                ) : (
+                                  <FileText className="h-3.5 w-3.5 shrink-0 text-gdcn-muted" strokeWidth={1.75} />
+                                )}
+                                <span className="truncate text-[12px] font-medium text-gdcn-heading">
+                                  {m.name}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-2">
+                                <span className="text-micro text-gdcn-muted">{m.sizeLabel}</span>
+                                <button
+                                  type="button"
+                                  className="rounded-md border-[0.5px] border-gdcn-border bg-white px-2 py-1 text-micro font-semibold shadow-card"
+                                  onClick={() =>
+                                    pushToast('info', `Opening ${m.name} (demo) — visible to your brand team`)
+                                  }
+                                >
+                                  View
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    ) : null}
+                  </>
+                )}
+              </div>
+            ) : detailTab === 'profile' ? (
               <div className="space-y-3">
                 <div className="rounded-lg border-[0.5px] border-gdcn-border bg-[#fafafa] p-3 text-[12px]">
                   <div className="grid gap-2">
@@ -493,6 +661,72 @@ export function SuppliersPage() {
           </div>
         ) : null}
       </AppSlideover>
+
+      <AppModal
+        open={addOpen}
+        onClose={() => setAddOpen(false)}
+        title="Add supplier manually"
+        widthClassName="max-w-[420px]"
+      >
+        <form
+          onSubmit={(e) => {
+            e.preventDefault()
+            handleAddSupplier()
+          }}
+          className="space-y-3"
+        >
+          <div>
+            <label className="text-micro font-semibold text-gdcn-muted">Supplier name</label>
+            <input
+              required
+              autoFocus
+              value={addForm.name}
+              onChange={(e) => setAddForm((f) => ({ ...f, name: e.target.value }))}
+              placeholder="e.g. Anatolia Weaving Co."
+              className="mt-1 w-full rounded-md border-[0.5px] border-gdcn-border px-2.5 py-1.5 text-[13px] text-gdcn-heading outline-none focus:ring-2 focus:ring-gdcn-blue/20"
+            />
+          </div>
+          <div>
+            <label className="text-micro font-semibold text-gdcn-muted">Country</label>
+            <select
+              value={addForm.country}
+              onChange={(e) => setAddForm((f) => ({ ...f, country: e.target.value }))}
+              className="mt-1 w-full rounded-md border-[0.5px] border-gdcn-border px-2.5 py-1.5 text-[13px] text-gdcn-heading outline-none focus:ring-2 focus:ring-gdcn-blue/20"
+            >
+              {COUNTRY_FILTERS.map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="text-micro font-semibold text-gdcn-muted">Contact email</label>
+            <input
+              type="email"
+              value={addForm.email}
+              onChange={(e) => setAddForm((f) => ({ ...f, email: e.target.value }))}
+              placeholder="sourcing@supplier.com"
+              className="mt-1 w-full rounded-md border-[0.5px] border-gdcn-border px-2.5 py-1.5 text-[13px] text-gdcn-heading outline-none focus:ring-2 focus:ring-gdcn-blue/20"
+            />
+          </div>
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={() => setAddOpen(false)}
+              className="rounded-md border-[0.5px] border-gdcn-border bg-white px-3 py-1.5 text-[12px] font-semibold text-gdcn-heading shadow-card transition hover:bg-neutral-50"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              className="rounded-md bg-gdcn-blue px-3 py-1.5 text-[12px] font-semibold text-white shadow-card transition hover:bg-blue-700"
+            >
+              Add supplier
+            </button>
+          </div>
+        </form>
+      </AppModal>
     </AppShell>
   )
 }
